@@ -1,0 +1,15 @@
+{
+  "name": "yatrabus-india",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Full-stack Indian Bus Reservation System (Module 1: Setup, Seed & Animated Auth)",
+  "scripts": {
+    "install:all": "npm --prefix server install && npm --prefix client install",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "db:migrate": "npm --prefix server run db:migrate",
+    "db:seed": "npm --prefix server run db:seed",
+    "test:concurrency": "npm --prefix server run test:concurrency",
+    "build": "npm --prefix server run build && npm --prefix client run build"
+  }
+}

@@ -1,0 +1,376 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ────────────────────────────────────────────────
+
+enum Role {
+  PASSENGER
+  ADMIN
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum AcType {
+  AC
+  NON_AC
+}
+
+enum BusCategory {
+  SEATER
+  SLEEPER
+  SEMI_SLEEPER
+}
+
+enum Deck {
+  LOWER
+  UPPER
+}
+
+enum SeatType {
+  SEATER
+  SLEEPER
+}
+
+enum PointType {
+  BOARDING
+  DROPPING
+}
+
+enum ScheduleStatus {
+  ACTIVE
+  DELAYED
+  CANCELLED
+}
+
+enum AllocationStatus {
+  HELD
+  BOOKED
+}
+
+enum BookingStatus {
+  HOLD
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+  FAILED
+  LATE_PAYMENT_CONFLICT
+}
+
+enum PaymentStatus {
+  CREATED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+enum RefundStatus {
+  PENDING
+  INITIATED
+  PROCESSED
+  FAILED
+}
+
+// ─── Users & Config ───────────────────────────────────────
+
+model User {
+  id           String   @id @default(uuid())
+  fullName     String
+  email        String   @unique
+  phone        String   @unique // +91XXXXXXXXXX
+  passwordHash String
+  role         Role     @default(PASSENGER)
+  gender       Gender?
+  city         String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  bookings         Booking[]
+  reviews          Review[]
+  verifiedBookings Booking[] @relation("TicketVerifier")
+
+  @@index([role])
+}
+
+model SystemConfig {
+  id              Int      @id @default(1)
+  acGstPercent    Decimal  @default(5.0) @db.Decimal(5, 2)
+  nonAcGstPercent Decimal  @default(0.0) @db.Decimal(5, 2)
+  seatHoldMinutes Int      @default(5)
+  maxSeatsPerUser Int      @default(6)
+  refundRulesJson Json
+  updatedAt       DateTime @updatedAt
+}
+
+// ─── Fleet & Routes ───────────────────────────────────────
+
+model City {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  state     String
+  code      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  routesFrom Route[] @relation("RouteSource")
+  routesTo   Route[] @relation("RouteDestination")
+}
+
+model Bus {
+  id           String      @id @default(uuid())
+  operatorName String
+  busNumber    String      @unique
+  busName      String
+  acType       AcType
+  category     BusCategory
+  layoutCode   String
+  totalSeats   Int
+  amenities    String[]
+  ratingAvg    Decimal     @default(0) @db.Decimal(3, 2)
+  ratingCount  Int         @default(0)
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  seats     BusSeat[]
+  schedules Schedule[]
+
+  @@index([acType, category])
+}
+
+model BusSeat {
+  id           String   @id @default(uuid())
+  busId        String
+  seatNumber   String
+  deck         Deck     @default(LOWER)
+  seatType     SeatType
+  rowIndex     Int
+  colIndex     Int
+  isWindow     Boolean  @default(false)
+  isLadiesOnly Boolean  @default(false)
+  priceOffset  Decimal  @default(0) @db.Decimal(10, 2)
+
+  bus               Bus                @relation(fields: [busId], references: [id], onDelete: Cascade)
+  allocations       SeatAllocation[]
+  bookingPassengers BookingPassenger[]
+
+  @@unique([busId, seatNumber])
+  @@index([busId, deck])
+}
+
+model Route {
+  id           String   @id @default(uuid())
+  sourceCityId String
+  destCityId   String
+  distanceKm   Int
+  durationMins Int
+  baseFare     Decimal  @db.Decimal(10, 2)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sourceCity City         @relation("RouteSource", fields: [sourceCityId], references: [id])
+  destCity   City         @relation("RouteDestination", fields: [destCityId], references: [id])
+  points     RoutePoint[]
+  schedules  Schedule[]
+
+  @@unique([sourceCityId, destCityId])
+  @@index([sourceCityId, destCityId])
+}
+
+model RoutePoint {
+  id         String    @id @default(uuid())
+  routeId    String
+  type       PointType
+  name       String
+  landmark   String
+  offsetMins Int
+  sortOrder  Int       @default(0)
+
+  route Route @relation(fields: [routeId], references: [id], onDelete: Cascade)
+
+  boardingBookings Booking[] @relation("BoardingPoint")
+  droppingBookings Booking[] @relation("DroppingPoint")
+
+  @@index([routeId, type])
+}
+
+model Schedule {
+  id          String         @id @default(uuid())
+  busId       String
+  routeId     String
+  departureAt DateTime
+  arrivalAt   DateTime
+  baseFare    Decimal        @db.Decimal(10, 2)
+  serviceDate DateTime       @db.Date
+  status      ScheduleStatus @default(ACTIVE)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  bus         Bus              @relation(fields: [busId], references: [id])
+  route       Route            @relation(fields: [routeId], references: [id])
+  allocations SeatAllocation[]
+  bookings    Booking[]
+
+  @@index([routeId, serviceDate, status])
+  @@index([departureAt])
+  @@index([busId, departureAt])
+}
+
+// ─── Seat Locking (Double-Booking Guard) ──────────────────
+
+model SeatAllocation {
+  id            String           @id @default(uuid())
+  scheduleId    String
+  busSeatId     String
+  bookingId     String
+  userId        String
+  status        AllocationStatus @default(HELD)
+  holdExpiresAt DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  schedule Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  busSeat  BusSeat  @relation(fields: [busSeatId], references: [id])
+  booking  Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([scheduleId, busSeatId])
+  @@index([scheduleId, status, holdExpiresAt])
+  @@index([scheduleId, userId])
+}
+
+// ─── Bookings, Payments & Refunds ─────────────────────────
+
+model Booking {
+  id              String        @id @default(uuid())
+  pnr             String        @unique
+  userId          String
+  scheduleId      String
+  boardingPointId String?
+  droppingPointId String?
+  status          BookingStatus @default(HOLD)
+  seatCount       Int
+  baseSubtotal    Decimal       @db.Decimal(10, 2)
+  gstPercent      Decimal       @db.Decimal(5, 2)
+  gstAmount       Decimal       @db.Decimal(10, 2)
+  totalAmount     Decimal       @db.Decimal(10, 2)
+  holdExpiresAt   DateTime?
+  contactPhone    String
+  contactEmail    String
+  qrPayload       String?
+  qrVerifiedAt    DateTime?
+  verifiedById    String?
+  cancelledAt     DateTime?
+  cancelReason    String?
+  emailSentAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  user          User               @relation(fields: [userId], references: [id])
+  verifier      User?              @relation("TicketVerifier", fields: [verifiedById], references: [id])
+  schedule      Schedule           @relation(fields: [scheduleId], references: [id])
+  boardingPoint RoutePoint?        @relation("BoardingPoint", fields: [boardingPointId], references: [id])
+  droppingPoint RoutePoint?        @relation("DroppingPoint", fields: [droppingPointId], references: [id])
+  passengers    BookingPassenger[]
+  allocations   SeatAllocation[]
+  payments      Payment[]
+  refunds       Refund[]
+  review        Review?
+
+  @@index([userId, status, createdAt])
+  @@index([scheduleId, status])
+  @@index([pnr])
+}
+
+model BookingPassenger {
+  id         String  @id @default(uuid())
+  bookingId  String
+  busSeatId  String
+  seatNumber String
+  name       String
+  age        Int
+  gender     Gender
+  seatFare   Decimal @db.Decimal(10, 2)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  busSeat BusSeat @relation(fields: [busSeatId], references: [id])
+
+  @@unique([bookingId, busSeatId])
+}
+
+model Payment {
+  id                String        @id @default(uuid())
+  bookingId         String
+  razorpayOrderId   String        @unique
+  razorpayPaymentId String?       @unique
+  razorpaySignature String?
+  method            String?
+  amountPaise       Int
+  currency          String        @default("INR")
+  status            PaymentStatus @default(CREATED)
+  failureCode       String?
+  failureReason     String?
+  paidAt            DateTime?
+  rawMeta           Json?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  refund  Refund?
+
+  @@index([bookingId, status])
+}
+
+model Refund {
+  id               String       @id @default(uuid())
+  bookingId        String
+  paymentId        String       @unique
+  razorpayRefundId String?      @unique
+  reason           String
+  refundPercent    Decimal      @db.Decimal(5, 2)
+  amountPaise      Int
+  status           RefundStatus @default(PENDING)
+  failureReason    String?
+  processedAt      DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  payment Payment @relation(fields: [paymentId], references: [id])
+}
+
+model PaymentWebhookLog {
+  id        String   @id @default(uuid())
+  eventId   String   @unique
+  eventType String
+  payload   Json
+  processed Boolean  @default(false)
+  error     String?
+  createdAt DateTime @default(now())
+}
+
+// ─── Ratings & Reviews ────────────────────────────────────
+
+model Review {
+  id        String   @id @default(uuid())
+  bookingId String   @unique
+  userId    String
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}

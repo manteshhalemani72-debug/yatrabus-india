@@ -1,0 +1,96 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+}
+
+.animated-sky {
+  background: linear-gradient(
+    125deg,
+    #4c1d95 0%,
+    #7c3aed 22%,
+    #ec4899 48%,
+    #f97316 74%,
+    #0d9488 100%
+  );
+  background-size: 300% 300%;
+  animation: skyShift 20s ease-in-out infinite;
+}
+
+.road-dashes {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.92) 0px,
+    rgba(255, 255, 255, 0.92) 52px,
+    transparent 52px,
+    transparent 120px
+  );
+  animation: roadDash 0.95s linear infinite;
+}
+
+.wheel-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wheelSpin 0.8s linear infinite;
+}
+
+.bus-bob {
+  animation: busBob 1.6s ease-in-out infinite;
+}
+
+@keyframes skyShift {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@keyframes roadDash {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-120px);
+  }
+}
+
+@keyframes wheelSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes busBob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+/* Strictly respect user reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .animated-sky,
+  .road-dashes,
+  .wheel-spin,
+  .bus-bob,
+  .animate-scenery-slow,
+  .animate-scenery-fast,
+  .animate-cloud-drift,
+  .animate-sky-shift {
+    animation: none !important;
+  }
+}
